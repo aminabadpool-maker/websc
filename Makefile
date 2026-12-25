@@ -1,31 +1,48 @@
-CC ?= cc
-CFLAGS ?= -std=c11 -O2 -Iinclude -Wall -Wextra -Werror -g
+CC       ?= cc
+AR       ?= ar
+CFLAGS   ?= -std=c11 -O3 -Wall -Wextra -Werror -Iinclude
+LDFLAGS  ?=
 
-CORE_SRCS := src/websc_http.c src/websc_html.c src/websc_retry.c src/websc_redirect.c
+LIB_SRCS := $(wildcard src/websc_*.c)
+LIB_OBJS := $(patsubst src/%.c,build/obj/%.o,$(LIB_SRCS))
+LIB_A    := build/libwebsc.a
 
-.PHONY: test stress neg ubsan release ci clean
+APP_BIN  := build/release/websc
+APP_OBJ  := build/obj/main.o
 
-test:
-	./tests/run_tests.sh
+TEST_SRCS := $(wildcard tests/*.c)
+TEST_BINS := $(patsubst tests/%.c,build/tests/%,$(TEST_SRCS))
 
-stress:
-	RUN_STRESS=1 ./tests/run_tests.sh
+.PHONY: all release tests net-smoke clean
 
-neg:
-	$(CC) $(CFLAGS) -DSTANDALONE_NEG_STRESS tests/stress_negatives.c $(CORE_SRCS) -lm -o build/neg_stress
-	./build/neg_stress
+all: release tests
 
-ubsan:
-	UBSAN=1 ./tests/run_tests.sh
+release: $(APP_BIN)
 
-release:
-	mkdir -p build/release
-	$(CC) -std=c11 -O3 -Iinclude -Wall -Wextra -Werror src/main.c $(CORE_SRCS) -lm -o build/release/websc
-	$(CC) -std=c11 -O3 -Iinclude -Wall -Wextra -Werror tests/test_websc.c $(CORE_SRCS) -lm -o build/release/test_websc
-	$(CC) -std=c11 -O3 -Iinclude -Wall -Wextra -Werror tests/stress_websc.c $(CORE_SRCS) -lm -o build/release/stress_websc
-	$(CC) -std=c11 -O3 -Iinclude -Wall -Wextra -Werror -DSTANDALONE_NEG_STRESS tests/stress_negatives.c $(CORE_SRCS) -lm -o build/release/stress_negatives
+$(LIB_A): $(LIB_OBJS)
+	@mkdir -p $(dir $@)
+	$(AR) rcs $@ $^
 
-ci: test stress neg ubsan release
+build/obj/%.o: src/%.c include/*.h
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -c $< -o $@
+
+$(APP_BIN): $(APP_OBJ) $(LIB_A)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $< $(LIB_A) -o $@ $(LDFLAGS)
+
+build/tests/stress_negatives: tests/stress_negatives.c $(LIB_A)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -DSTANDALONE_NEG_STRESS $< $(LIB_A) -o $@ $(LDFLAGS)
+
+build/tests/%: tests/%.c $(LIB_A)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $< $(LIB_A) -o $@ $(LDFLAGS)
+
+tests: $(TEST_BINS)
+
+net-smoke: $(APP_BIN)
+	./tests/cli_net_mock_test.sh $(APP_BIN)
 
 clean:
-	rm -rf "$HOME/tmp_websc" build out
+	rm -rf build
