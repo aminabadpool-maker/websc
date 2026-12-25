@@ -106,5 +106,43 @@ dt = time.monotonic() - t0
 assert rc != 0 and rc < 128, f"closed port bad rc={rc} err={err}"
 assert dt < 4.5, f"hung too long: {dt:.2f}s"
 
+import struct
+
+# 4) Redirect loops: direct (/loop -> /loop) and cycle (/c1 -> /c2 -> /c1)
+def h_loop_direct(conn, req):
+    conn.sendall(b"HTTP/1.1 302 Found\r\nLocation: /loop\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+
+srv, port, stop = start_server(h_loop_direct)
+try:
+    rc, out, err = run_cli(["--jsonl", "--max-redirects", "3", "127.0.0.1", str(port), "/loop", "1024"])
+    assert rc != 0 and rc < 128, f"direct loop bad rc={rc} err={err}"
+finally:
+    stop.set(); srv.close()
+
+def h_loop_cycle(conn, req):
+    line = req.splitlines()[0] if req else b""
+    nxt = b"/c2" if b" /c1 " in line else b"/c1"
+    conn.sendall(b"HTTP/1.1 302 Found\r\nLocation: " + nxt + b"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+
+srv, port, stop = start_server(h_loop_cycle)
+try:
+    rc, out, err = run_cli(["--jsonl", "--max-redirects", "4", "127.0.0.1", str(port), "/c1", "1024"])
+    assert rc != 0 and rc < 128, f"cycle loop bad rc={rc} err={err}"
+finally:
+    stop.set(); srv.close()
+
+# 5) Abrupt RST after partial headers
+def h_rst(conn, req):
+    conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 500\r\n")
+    conn.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+    conn.close()
+
+srv, port, stop = start_server(h_rst)
+try:
+    rc, out, err = run_cli(["--retries", "1", "127.0.0.1", str(port), "/", "1024"])
+    assert rc != 0 and rc < 128, f"rst bad rc={rc} err={err}"
+finally:
+    stop.set(); srv.close()
+
 print("CLI_NET_MOCK_OK")
 PY
