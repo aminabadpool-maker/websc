@@ -1,0 +1,2 @@
+# host port path [max_bytes]
+example.com 80 / 65536
