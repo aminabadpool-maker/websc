@@ -46,3 +46,7 @@ net-smoke: $(APP_BIN)
 
 clean:
 	rm -rf build
+
+.PHONY: net-brutal
+net-brutal: $(APP_BIN)
+	@BIN="$(APP_BIN)" python3 tests/net_brutal.py
