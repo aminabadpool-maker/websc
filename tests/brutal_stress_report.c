@@ -99,7 +99,6 @@ int main(void) {
         }
 
         websc_response_free(&res);
-        websc_response_free(&res);
 
         if ((i + 1u) % 50000u == 0u) {
             fprintf(logf,
@@ -149,6 +148,11 @@ int main(void) {
            (unsigned long long)cap_hits, (unsigned long long)loc_ok, (unsigned long long)loc_err);
 
     free(work);
+    if (loc_ok != 0u || loc_err != 40000u) {
+        fprintf(stderr, "BRUTAL_REPORT_FAIL loc_ok=%llu loc_err=%llu\n",
+                (unsigned long long)loc_ok, (unsigned long long)loc_err);
+        return 4;
+    }
     if (cap_fails || alias_fails) {
         fprintf(stderr, "BRUTAL_REPORT_FAIL cap_fails=%llu alias_fails=%llu\n",
                 (unsigned long long)cap_fails, (unsigned long long)alias_fails);

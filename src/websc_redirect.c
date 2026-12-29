@@ -19,7 +19,8 @@ static int valid_host_char(unsigned char c) {
 }
 
 int websc_status_is_redirect(int status_code) {
-    return status_code == 301 || status_code == 302;
+    return status_code == 301 || status_code == 302 ||
+           status_code == 307 || status_code == 308;
 }
 
 int websc_parse_location(const WebscTarget *current,
@@ -120,9 +121,11 @@ int websc_parse_location(const WebscTarget *current,
     if (!allow_cross && strcmp(next_out->host, current->host) != 0) {
         return -1;
     }
+
+    const char *cur_port = (current->port[0] != '\0') ? current->port : "80";
     if (!allow_port &&
         strcmp(next_out->port, "80") != 0 &&
-        strcmp(next_out->port, current->port) != 0) {
+        strcmp(next_out->port, cur_port) != 0) {
         return -1;
     }
 

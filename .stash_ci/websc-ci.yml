@@ -1,0 +1,97 @@
+name: websc CI (ASan & UBSan)
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sanitizers:
+    name: ASan + UBSan (${{ matrix.opt }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        opt: [ "-O1", "-O2" ]
+
+    env:
+      CC: clang
+      ASAN_OPTIONS: "detect_leaks=1:halt_on_error=1:strict_string_checks=1:detect_stack_use_after_return=1"
+      UBSAN_OPTIONS: "halt_on_error=1:print_stacktrace=1"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify clang availability
+        run: clang --version
+
+      - name: Prepare build directory
+        run: mkdir -p build/ci
+
+      - name: Build and run unit tests (ASan + UBSan)
+        run: |
+          clang -std=c11 ${{ matrix.opt }} -g -fno-omit-frame-pointer \
+            -Iinclude -Wall -Wextra -Werror \
+            -fsanitize=address,undefined \
+            tests/test_websc.c \
+            src/websc_http.c src/websc_html.c src/websc_retry.c src/websc_redirect.c \
+            -lm -o build/ci/test_websc_san
+          timeout 60 ./build/ci/test_websc_san
+
+      - name: Build and run stress tests (ASan + UBSan)
+        run: |
+          clang -std=c11 ${{ matrix.opt }} -g -fno-omit-frame-pointer \
+            -Iinclude -Wall -Wextra -Werror \
+            -fsanitize=address,undefined \
+            tests/stress_websc.c \
+            src/websc_http.c src/websc_html.c src/websc_retry.c src/websc_redirect.c \
+            -lm -o build/ci/stress_websc_san
+          timeout 120 ./build/ci/stress_websc_san
+
+      - name: Build and run negative stress tests (ASan + UBSan)
+        run: |
+          clang -std=c11 ${{ matrix.opt }} -g -fno-omit-frame-pointer \
+            -Wall -Wextra -Werror \
+            -fsanitize=address,undefined \
+            -DSTANDALONE_NEG_STRESS \
+            tests/stress_negatives.c \
+            -lm -o build/ci/stress_negatives_san
+          timeout 60 ./build/ci/stress_negatives_san
+
+      - name: Build main binary (ASan + UBSan)
+        run: |
+          clang -std=c11 ${{ matrix.opt }} -g -fno-omit-frame-pointer \
+            -Iinclude -Wall -Wextra -Werror \
+            -fsanitize=address,undefined \
+            src/main.c \
+            src/websc_http.c src/websc_html.c src/websc_retry.c src/websc_redirect.c \
+            -lm -o build/ci/websc_san
+
+  release-check:
+    name: Release Hygiene (-O3, no sanitizer)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build and run unit & stress (-O3)
+        run: |
+          mkdir -p build/release
+          CORE_SRCS="src/websc_http.c src/websc_html.c src/websc_retry.c src/websc_redirect.c"
+          clang -std=c11 -O3 -Iinclude -Wall -Wextra -Werror \
+            src/main.c $CORE_SRCS -lm -o build/release/websc
+          clang -std=c11 -O3 -Iinclude -Wall -Wextra -Werror \
+            tests/test_websc.c $CORE_SRCS -lm -o build/release/test_websc
+          timeout 60 ./build/release/test_websc
+          clang -std=c11 -O3 -Iinclude -Wall -Wextra -Werror \
+            tests/stress_websc.c $CORE_SRCS -lm -o build/release/stress_websc
+          timeout 120 ./build/release/stress_websc
+          clang -std=c11 -O3 -Wall -Wextra -Werror -DSTANDALONE_NEG_STRESS \
+            tests/stress_negatives.c -lm -o build/release/stress_negatives
+          timeout 60 ./build/release/stress_negatives
