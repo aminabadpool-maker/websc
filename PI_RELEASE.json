@@ -1,0 +1,8 @@
+{
+  "repo": "websc",
+  "target_arch": "aarch64",
+  "platform": "raspberry-pi",
+  "commit": "4912747",
+  "updated_utc": "2026-12-29T06:18:27Z",
+  "build_hint": "CC=clang CFLAGS=\"-std=c11 -O3 -Wall -Wextra -Werror -mcpu=native\""
+}
